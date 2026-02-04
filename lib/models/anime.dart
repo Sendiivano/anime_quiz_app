@@ -8,6 +8,8 @@ class Anime {
   final int episodes;
   final double rating;
   final String imageUrl;
+  bool get hasRealImage => imageUrl.startsWith('http');
+  String get displayImage => hasRealImage ? imageUrl : imageUrl;
 
   Anime({
     required this.title,

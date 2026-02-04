@@ -4,6 +4,7 @@ import '../models/anime.dart';
 import '../data/anime_database.dart';
 import 'welcome_screen.dart';
 import 'anime_detail_screen.dart';
+import '../services/anime_api_service.dart';
 
 class ResultsScreen extends StatefulWidget {
   final Map<String, String> userPreferences;
@@ -15,19 +16,19 @@ class ResultsScreen extends StatefulWidget {
 }
 
 class _ResultsScreenState extends State<ResultsScreen> with SingleTickerProviderStateMixin {
-  late List<Anime> _recommendations;
+  List<Anime> _recommendations = [];
   late AnimationController _animationController;
 
   @override
-  void initState() {
-    super.initState();
-    _recommendations = AnimeDatabase.getRecommendations(widget.userPreferences, 5);
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1500),
-      vsync: this,
-    );
-    _animationController.forward();
-  }
+void initState() {
+  super.initState();
+  _loadRecommendations();
+  _animationController = AnimationController(
+    duration: const Duration(milliseconds: 1500),
+    vsync: this,
+  );
+  _animationController.forward();
+}
 
   @override
   void dispose() {
@@ -35,8 +36,74 @@ class _ResultsScreenState extends State<ResultsScreen> with SingleTickerProvider
     super.dispose();
   }
 
+  Future<void> _loadRecommendations() async {
+    // First try API
+    String? genre = widget.userPreferences['genre'];
+    List<Anime> apiResults = [];
+    
+    if (genre != null) {
+      apiResults = await AnimeApiService.searchAnimeByGenre(genre);
+    }
+    
+    // If API fails or returns nothing, fall back to local database
+    if (apiResults.isEmpty) {
+      apiResults = AnimeDatabase.getRecommendations(widget.userPreferences, 5);
+    } else {
+      // Filter API results based on user preferences
+      apiResults = _filterByPreferences(apiResults);
+    }
+    
+    setState(() {
+      _recommendations = apiResults.take(5).toList();
+    });
+  }
+
+  List<Anime> _filterByPreferences(List<Anime> animeList) {
+    // Score each anime
+    List<MapEntry<Anime, int>> scoredAnime = animeList.map((anime) {
+      int score = anime.calculateMatchScore(widget.userPreferences);
+      return MapEntry(anime, score);
+    }).toList();
+    
+    // Sort by score
+    scoredAnime.sort((a, b) => b.value.compareTo(a.value));
+    
+    return scoredAnime.map((entry) => entry.key).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
+    // Show loading while recommendations are being fetched
+    if (_recommendations.isEmpty) {
+      return Scaffold(
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Theme.of(context).colorScheme.primary,
+                Theme.of(context).colorScheme.secondary,
+              ],
+            ),
+          ),
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircularProgressIndicator(color: Theme.of(context).colorScheme.onPrimary),
+                const SizedBox(height: 20),
+                Text(
+                  'Finding your perfect anime...',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onPrimary, fontSize: 18),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
@@ -56,17 +123,17 @@ class _ResultsScreenState extends State<ResultsScreen> with SingleTickerProvider
                 padding: const EdgeInsets.all(24.0),
                 child: Column(
                   children: [
-                    const Icon(Icons.celebration, size: 60, color: Colors.white),
+                    Icon(Icons.celebration, size: 60, color: Theme.of(context).colorScheme.onPrimary),
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'Your Perfect Matches!',
-                      style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.white),
+                      style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onPrimary),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 8),
                     Text(
                       'Based on your preferences, here are ${_recommendations.length} anime we think you\'ll love',
-                      style: const TextStyle(fontSize: 16, color: Colors.white70),
+                      style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onPrimary.withOpacity(0.95)),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -119,9 +186,10 @@ class _ResultsScreenState extends State<ResultsScreen> with SingleTickerProvider
                             (route) => false,
                           );
                         },
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Retake Quiz'),
+                        icon: const Icon(Icons.refresh, color: Color.fromARGB(255, 0, 0, 0)),
+                        label: const Text('Retake Quiz', style: TextStyle(color: Colors.teal)),
                         style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color.fromARGB(255, 235, 230, 230),
                           padding: const EdgeInsets.symmetric(vertical: 16),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         ),
@@ -178,33 +246,44 @@ class _ResultsScreenState extends State<ResultsScreen> with SingleTickerProvider
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(anime.imageUrl, style: const TextStyle(fontSize: 40)),
+                  anime.hasRealImage
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.network(
+                            anime.imageUrl,
+                            width: 60,
+                            height: 60,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) {
+                              return const Text('🎌', style: TextStyle(fontSize: 40));
+                            },
+                          ),
+                        )
+                      : Text(anime.imageUrl, style: const TextStyle(fontSize: 40)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(anime.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text(anime.title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface)),
                         const SizedBox(height: 4),
                         Row(
                           children: [
                             const Icon(Icons.star, size: 16, color: Colors.amber),
                             const SizedBox(width: 4),
-                            Text('${anime.rating}/10', style: TextStyle(color: Colors.grey[600], fontWeight: FontWeight.w500)),
+                            Text('${anime.rating}/10', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75), fontWeight: FontWeight.w500)),
                             const SizedBox(width: 12),
-                            Text('${anime.episodes} ${anime.episodes == 1 ? 'Movie' : 'eps'}', style: TextStyle(color: Colors.grey[600])),
+                            Text('${anime.episodes} ${anime.episodes == 1 ? 'Movie' : 'eps'}', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.75))),
                           ],
                         ),
                       ],
-                    ),
-                  ),
-                  Icon(Icons.arrow_forward_ios, color: Colors.grey[400], size: 20),
+                    ),                  ),                  Icon(Icons.arrow_forward_ios, color: Theme.of(context).colorScheme.onSurface.withOpacity(0.6), size: 20),
                 ],
               ),
               const SizedBox(height: 12),
               Text(
                 anime.description,
-                style: TextStyle(color: Colors.grey[700], height: 1.4),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withOpacity(0.9), height: 1.4),
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),

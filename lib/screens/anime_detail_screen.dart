@@ -34,9 +34,15 @@ class AnimeDetailScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                child: Center(
-                  child: Text(anime.imageUrl, style: const TextStyle(fontSize: 80)),
-                ),
+                child: anime.hasRealImage
+                    ? Image.network(
+                        anime.imageUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Center(child: Text(anime.imageUrl, style: const TextStyle(fontSize: 80)));
+                        },
+                      )
+                    : Center(child: Text(anime.imageUrl, style: const TextStyle(fontSize: 80))),
               ),
             ),
           ),
